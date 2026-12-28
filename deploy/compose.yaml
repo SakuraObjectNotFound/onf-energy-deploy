@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 object not found
+# SPDX-License-Identifier: MIT
+
+# Keep the review volumes separate from projects named after the deploy directory.
+name: onf-energy-check
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: onfenergy
+      MYSQL_USER: ${ONF_DB_USER:?required}
+      MYSQL_PASSWORD: ${ONF_DB_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${ONF_DB_ROOT_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:13306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+
+  tdengine:
+    image: tdengine/tsdb:3.4.4.2
+    hostname: tdengine
+    environment:
+      TAOS_FQDN: tdengine
+      TAOS_ROOT_PASSWORD: ${ONF_TD_ROOT_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:16041:6041"
+    volumes:
+      - tdengine_data:/var/lib/taos
+      - ./tdengine/init.sql:/opt/init.sql:ro
+
+volumes:
+  mysql_data:
+  tdengine_data:
