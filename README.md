@@ -21,6 +21,29 @@ ONF 取自作者名的首字母。按需将下列独立仓库放在同一父目�
 | onf-energy-app | 移动巡站、只读结算、PWA 和 Android 宿主 | Node.js 24，APK 构建另用 Android SDK |
 | onf-energy-deploy | MySQL、TDengine、初始化和联调工具 | Python 3.10+，双库模式另需 Docker Compose v2 |
 
+<a id="ai-duty"></a>
+## 启动 AI 值班与手机巡站
+
+准备 Python 3.10+、Node.js 24、Java 17 和 Maven 3.9。四个仓库放在同一目录，网关可选。
+
+```sh
+git clone https://github.com/SakuraObjectNotFound/onf-energy-deploy.git
+git clone https://github.com/SakuraObjectNotFound/onf-energy-server.git
+git clone https://github.com/SakuraObjectNotFound/onf-energy-console.git
+git clone https://github.com/SakuraObjectNotFound/onf-energy-app.git
+cd onf-energy-deploy
+python tools/demo.py --ai
+```
+
+1. 打开[值班控制台](http://127.0.0.1:8711/)，问“PV-01 13:00 的功率”，再说“交给巡站 A 核查”。核对后派发。
+2. 打开[手机巡站](http://127.0.0.1:8711/mobile/)或[预览器](http://127.0.0.1:8711/phone.html)，选巡站 A，回传观察。控制台可退回补测或复核，再起草交班。
+3. 输入“每天 08:00 和 18:00 只汇总告警”，检查执行日、接收人和范围。试跑仅自己可见。正式计划按站点时区执行，服务需保持运行。
+4. 按 Ctrl+C 停止两个进程。已有构建可运行 `python tools/demo.py --reuse --ai`。更换端口用 `--port 8710 --ai-port 8711`。
+
+演示仅监听本机，使用合成数据、本地规则和演示身份。不会控制设备或发起真实交易。Java 重启后还原演示数据。协作记录和计划按端口保存在 `duty/output/private/`，勿提交。外部通知默认关闭，浏览器通知依赖页面权限。不要录入真实站点或个人资料。
+
+测试值班服务可运行 `cd duty`，再执行 `node --test test/*.test.mjs`。
+
 ## 启动演示
 
 以下三种方式任选一种。演示只监听本机，使用 H2 内存库。重启会还原合成数据，请勿将服务暴露到局域网或公网。
