@@ -22,12 +22,15 @@ function fields(input,site){
  if(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||![weekday,monthday].every(Number.isInteger)||monthday<1||monthday>31||weekday<1||weekday>7)fail('请检查执行时间。')
  if(!Array.isArray(topics)||topics.some(t=>!['alarms','quality','patrol','market'].includes(t))||kind==='summary'&&!topics.length)fail('请选择汇总范围。')
  if(!['app','email','wechat','qq'].includes(channel))fail('未知提醒方式。')
+ const {startDate='',stopDate=''}=input
+ const isDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
+ if(![startDate,stopDate].every(d=>d===''||isDate(d))||startDate&&stopDate&&stopDate<startDate)fail('请核对执行起止日期。')
  const {atDate='',moreDays=[],extraTimes=[],endMonth=false,span='auto'}=input
  if(!['day','week','month','auto'].includes(span)||typeof endMonth!=='boolean')fail('汇总范围无效。')
  if(!Array.isArray(moreDays)||moreDays.some(n=>!Number.isInteger(n)||n<1||n>7)||new Set([weekday,...moreDays]).size!==moreDays.length+1)fail('请核对星期。')
  if(!Array.isArray(extraTimes)||extraTimes.length>11||extraTimes.some(t=>typeof t!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t))||new Set([time,...extraTimes]).size!==extraTimes.length+1)fail('请核对执行时刻，不能重复。')
  if(freq==='once'&&(typeof atDate!=='string'||!/^\d{4}-\d\d-\d\d$/.test(atDate)||!Number.isFinite(Date.parse(atDate))||new Date(atDate).toISOString().slice(0,10)!==atDate||extraTimes.length))fail('一次性提醒需要有效日期和一个执行时刻。')
- return {site:site.id,zone:site.zone,atDate:freq==='once'?atDate:'',moreDays:freq==='weekly'?moreDays:[],extraTimes,endMonth:freq==='monthly'&&endMonth,span,kind,title:title.trim(),note:note.trim(),freq,time,weekday,monthday,basis,topics:[...new Set(topics)],channel}
+ return {site:site.id,zone:site.zone,startDate:freq==='once'?'':startDate,stopDate:freq==='once'?'':stopDate,atDate:freq==='once'?atDate:'',moreDays:freq==='weekly'?moreDays:[],extraTimes,endMonth:freq==='monthly'&&endMonth,span,kind,title:title.trim(),note:note.trim(),freq,time,weekday,monthday,basis,topics:[...new Set(topics)],channel}
 }
 export function scheduler({file,get,snapshot,session,now=Date.now,journals=new Map()}){
  const state=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{}
@@ -50,11 +53,12 @@ export function scheduler({file,get,snapshot,session,now=Date.now,journals=new M
  const read=(id,profile='desk')=>{
   const s=siteState(id)
   return {rev:s.rev,session,linked,
+   acknowledgements:s.items.filter(m=>!m.manual&&m.owner===profile&&!inactive(id,m)).flatMap(m=>(m.ackBy||[]).map(by=>({title:m.title,at:m.at,by,ackAt:m.ackTimes?.[by]}))),
    receipts:s.items.filter(m=>m.delivery&&m.owner===profile&&m.recipient!=='all'&&m.recipient!==profile).map(({id,title,at,delivery,status})=>({id,title,at,delivery,status})),
    history:(s.history||[]).filter(e=>e.by===profile||e.shared).slice(0,12),
    deleted:(s.deleted||[]).filter(r=>r.owner===profile&&now()-r.deletedAt<86400000),
    list:s.list.filter(r=>member(r,profile)).map(r=>({...r,hint:r.owner===profile?r.hint:'',muted:r.mutedBy?.includes(profile),mutedBy:undefined,editable:(r.owner||'desk')===profile,verified:verified.has(r.id),ready:contacts.has(r.id),running:running.has(r.id)})),
-   items:s.items.filter(m=>(m.recipient===profile||m.task&&profile==='desk'||m.recipient==='all'||!m.recipient)&&!m.ignored?.includes(profile)&&!m.hidden?.includes(profile)).map(({readBy,hidden,ignored,...m})=>({...m,inactive:inactive(id,m),unread:!m.manual&&!inactive(id,m)&&!readBy?.includes(profile)}))}
+   items:s.items.filter(m=>(m.recipient===profile||m.task&&profile==='desk'||m.recipient==='all'||!m.recipient)&&!m.ignored?.includes(profile)&&!m.hidden?.includes(profile)).map(({readBy,hidden,ignored,ackTimes,...m})=>({...m,inactive:inactive(id,m),unread:!m.manual&&!inactive(id,m)&&!readBy?.includes(profile)}))}
  }
  const gateway=async(path,body,key)=>{
   const res=await fetch('http://127.0.0.1:'+relayPort+'/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'Idempotency-Key':key},signal:AbortSignal.timeout(7000),redirect:'error',body:JSON.stringify(body)})
@@ -85,7 +89,7 @@ export function scheduler({file,get,snapshot,session,now=Date.now,journals=new M
    // 先预留本次执行，刷新、重复点击和重启都不会重复投递。
    commit(id,{...data,list:data.list.map(r=>r.id===rule.id?latest:r)})
    const preview=manual&&!shared
-   const item={id:randomUUID(),rule:rule.id,ignored:preview?[]:rule.mutedBy||[],binding:rule.binding,recipient:preview?(rule.owner||'desk'):rule.recipient||'all',owner:rule.owner||'desk',at:started,due:scheduled,title:rule.title,manual,channel:rule.channel,unread:true,failed:false,status:'应用内'}
+   const item={id:randomUUID(),rule:rule.id,ignored:preview?[]:rule.mutedBy||[],binding:rule.binding,recipient:preview?(rule.owner||'desk'):rule.recipient||'all',owner:rule.owner||'desk',at:started,due:scheduled,title:rule.title,manual,sample:shared,channel:rule.channel,unread:true,failed:false,status:'应用内'}
    try{
     const [actor,sites]=await Promise.all([get('me'),get('stations')])
     if(!actor.demo||!['operator','inspector'].includes(actor.role)||!sites.some(s=>s.id===id&&s.zone===rule.zone))throw Error('site')
@@ -112,6 +116,7 @@ export function scheduler({file,get,snapshot,session,now=Date.now,journals=new M
   if(['read','clear','ack','retry','receipt'].includes(op)){
    const msg=s.items.find(m=>m.id===body.id)
    if(!msg||msg.ignored?.includes(profile)||msg.hidden?.includes(profile)||!member(msg,profile)||(!['receipt','retry'].includes(op)&&!read(id,profile).items.some(i=>i.id===msg.id)))fail('提醒不可见。',403)
+   if(op==='ack'&&msg.manual)fail('预览无需知悉。')
    if(op==='ack'&&inactive(id,msg))fail('该提醒已失效，请查看最新任务。',409)
    if(op==='receipt'||op==='retry'){
     const rule=s.list.find(r=>r.id===msg.rule)
@@ -123,6 +128,7 @@ export function scheduler({file,get,snapshot,session,now=Date.now,journals=new M
    }else{
     const field=op==='clear'?'hidden':op==='read'?'readBy':'ackBy'
     const updated={...msg,[field]:[...new Set([...(msg[field]||[]),profile])]}
+    if(op==='ack')updated.ackTimes={...msg.ackTimes,[profile]:msg.ackTimes?.[profile]??now()}
     commit(id,{...s,items:s.items.map(m=>m.id===body.id?updated:m)})
    }
    return read(id,profile)
@@ -227,6 +233,11 @@ export function scheduler({file,get,snapshot,session,now=Date.now,journals=new M
   for(const id of Object.keys(state)){
    for(const rule of [...siteState(id).list]){
     if(!rule.enabled||rule.next>now()||running.has(rule.id)||!siteState(id).list.includes(rule))continue
+    if(rule.stopDate&&wall(now(),rule.zone).slice(0,10)>rule.stopDate){
+     const s=siteState(id)
+     commit(id,{...s,list:s.list.map(r=>r.id===rule.id?{...r,done:true,enabled:false,next:null}:r)})
+     continue
+    }
     await run(rule,false)
    }
   }

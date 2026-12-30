@@ -43,7 +43,7 @@ async function snapshot(id,query){
   const fetchDay=device=>device?get(path+'telemetry?'+new URLSearchParams({deviceCode:device,from:start,to:start+86400000,limit:97})):Promise.resolve([])
   const [rows,extra]=await Promise.all([fetchDay(code),ess===code?Promise.resolve([]):fetchDay(ess)])
   const storage=ess===code?rows:extra
-  const rev=day.latest,market=rev?{version:rev.meta.version,confirmed:rev.meta.confirmedAt,settled:rev.meta.settledAt,estimate:rev.plan.amount,amount:rev.settlement?.amount??null,source:rev.settlement?.origin?.kind||''}:null
+  const rev=day.latest,market=rev?{version:rev.meta.version,confirmed:rev.meta.confirmedAt,settled:rev.meta.settledAt,estimate:rev.plan.amount,amount:rev.settlement?.amount??null,source:rev.settlement?.origin?.kind||'',contributions:(rev.settlement?.lines||[]).map((line,index)=>({index,amount:line.adjustment})).filter(v=>Number.isFinite(v.amount)).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,3)}:null
   const reading={id,powerKw:site.powerKw,zone:site.zone,day:wanted,baseDay,start,code,ess,rows,storage,latest,devices,alerts:inc.items,pending:inc.pending,active:inc.active,total:inc.total,market}
   if(query.get('compare')==='week'){
     const monday=moveDay(baseDay,1-(new Date(baseDay).getUTCDay()||7))
@@ -74,7 +74,7 @@ const server=http.createServer(async(req,res)=>{
     if(url.origin!==origin||req.headers.origin&&req.headers.origin!==origin)return send(403,{})
     const profile=req.headers['x-onf-profile']||'desk'
     if(!['desk','a','b'].includes(profile))return send(403,{})
-    if(path==='/review-health')return send(200,{release:4,name:'ONF-AI',port,apiPort,tasks:true,entries:[...journals.values()].reduce((n,b)=>n+b.rev,0)})
+    if(path==='/review-health')return send(200,{release:5,name:'ONF-AI',port,apiPort,tasks:true,entries:[...journals.values()].reduce((n,b)=>n+b.rev,0)})
     const taskPath=path.match(/^\/reminders\/([1-9]\d{0,8})$/)
     if(taskPath){
       if(req.headers['x-onf-energy']!=='1'||req.headers.authorization||!['GET','POST'].includes(req.method))return send(403,{})
@@ -108,7 +108,7 @@ const server=http.createServer(async(req,res)=>{
       if(!match)return send(404,{})
       const id=Number(match[1])
       if(match[2]&&req.method==='GET'){
-        const {rev,updates}=journals.get(id)||{rev:0,updates:0};const active=state(id).tasks.filter(t=>profile==='desk'?['checked','follow'].includes(t.stage):['open','follow'].includes(t.stage)&&t.assigned===profile)
+        const {rev,updates}=journals.get(id)||{rev:0,updates:0};const active=state(id).tasks.filter(t=>profile==='desk'?t.stage==='checked'||t.stage==='follow'&&Date.parse(t.due)<=Date.now():['open','follow'].includes(t.stage)&&t.assigned===profile)
         const feed=jobs.read(id,profile)
         return send(200,{session,rev,updates,alerts:active.map(t=>t.id),valid:state(id).tasks.filter(t=>t.assigned===profile&&!['cancelled','closed'].includes(t.stage)).map(t=>t.id),messages:feed.items.filter(i=>!i.manual).map(i=>({id:i.id,unread:i.unread})),notices:feed.items.filter(x=>x.unread).length,feed:feed.rev})
       }
@@ -129,7 +129,7 @@ const server=http.createServer(async(req,res)=>{
     if(!Object.hasOwn(mime,ext))return send(404,{})
     const folder=['phone.html','phone.css','phone.js'].includes(filename)?'./':mobile?'../../onf-energy-app/dist/':'../../onf-energy-console/dist/'
     const file=await readFile(new URL(folder+filename,import.meta.url))
-    send(200,filename==='index.html'?file.toString().replace('<head>','<head><meta name="onf-duty" content="4">'):file,ext)
+    send(200,filename==='index.html'?file.toString().replace('<head>','<head><meta name="onf-duty" content="5">'):file,ext)
   }catch(error){
     if(error.code==='ENOENT')return send(404,{})
     send(502,{message:'暂时无法核对站点数据，请刷新。'})

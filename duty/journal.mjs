@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 import {readFileSync,existsSync,writeFileSync,renameSync,mkdirSync} from 'node:fs'
 import {mask,wall} from './shared/planner.ts'
-import {matchesQueue,readingError,shouldMeasure,taskVersion} from './shared/duty.ts'
+import {requiresReason,taskConflict,matchesQueue,readingError,shouldMeasure,taskVersion} from './shared/duty.ts'
 import {dirname} from 'node:path'
 export function journal(file,session){
- const cache=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{}
+ const cache=existsSync(file)?JSON.parse(readFileSync(file,'utf8'),(k,v)=>k==='text'&&typeof v==='string'?mask(v):v):{}
  const maps=new Map(Object.keys(cache).map(key=>[Number(key),{...cache[key],session}]))
  function state(id){
   if(!maps.has(id))maps.set(id,{session,since:Date.now(),rev:0,updates:0,entries:[],tasks:[],report:null})
@@ -20,6 +20,10 @@ export function journal(file,session){
   const prior=book.tasks.find(t=>t.id===taskId)
   // 只在本单及采样依据均未变化时容许不同工单并行回传。
   const parallel=type==='check'&&phone&&prior&&revision<book.rev&&Number.isInteger(revision)&&revision>=taskVersion(prior)&&body.taskVersion===taskVersion(prior)
+  if(prior&&body.session===session&&revision!==book.rev&&!parallel&&type==='check'&&taskVersion(prior)>revision){
+   const when=book.entries.find(e=>e.taskId===prior.id)?.at
+   return [409,taskConflict(prior)+(when?' 变更于 '+wall(when,s.zone||'Asia/Shanghai')+'。':'')]
+  }
   if(body.session!==session||revision!==book.rev&&!parallel||body.signature!==signature||code!==body.code||day!==body.day)
    return [409,'站点资料或协作记录已变化，请刷新并重新核对。']
   const content=typeof body.text==='string'?body.text.trim():''
@@ -74,7 +78,10 @@ export function journal(file,session){
      if(!['a','b'].includes(target)||![0,5,15,30,60].includes(body.lead??15)||!Number.isFinite(Date.parse(due))||Date.parse(due)<=Date.now())return [400,'请填写跟进人和有效的未来期限。']
      updated.assigned=entry.assignee=target;updated.lead=entry.lead=body.lead??15
      updated.zone=s.zone||'Asia/Shanghai';updated.stage='follow';updated.owner=entry.owner='巡站 '+target.toUpperCase();updated.due=entry.due=due
-    }else updated.stage='closed'
+    }else{
+     if(requiresReason(prior)&&/^已阅读巡站回执/.test(content))return [400,'请补充复测条件和结单依据。']
+     updated.stage='closed'
+    }
     updated.closing=entry
    }else if(type==='resolve'&&prior.stage==='follow'){
     entry.recordedBy='desk';updated.stage='closed';updated.closing=entry

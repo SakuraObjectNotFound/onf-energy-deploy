@@ -11,7 +11,7 @@ export const kinds={temperatureC:['温度','°C'],soc:['荷电状态','%'],power
 export type Metric=keyof typeof kinds
 export const metrics=Object.keys(kinds) as Metric[]
 export type Sample={ts:number; deviceCode:string} & Record<Metric,number|null>
-export type Incident={id:number;deviceCode:string;openedMs:number;ackMs:number|null;recoveredMs:number|null;rule:string;reading:number;historical?:boolean}
+export type Incident={note?:string;ackBy?:string;id:number;deviceCode:string;openedMs:number;ackMs:number|null;recoveredMs:number|null;rule:string;reading:number;historical?:boolean}
 export type Assignment='a'|'b'
 export const team={a:'巡站 A',b:'巡站 B',desk:'控制台'}
 export const stages={open:'等待巡站',checked:'等待复核',follow:'待跟进',closed:'已完成',cancelled:'已撤回'}
@@ -19,9 +19,10 @@ export type Entry={reading?:number;measuredAt?:number;snapshot?:string;profile?:
 export type Task=Entry&{retest?:boolean;reason?:string;previous?:Entry;stage:keyof typeof stages;assigned:Assignment;amendment?:Entry;owner:string;due:string;lead?:number;value:number|null;metric:Metric;point:number;report:Entry|null;alert:number|null;closing?:Entry}
 export type Journal={reports?:Partial<Record<keyof typeof team,Entry>>;rev:number;session:string;updates:number;since:number;entries:Entry[];tasks:Task[];report:Entry|null}
 export type Snapshot={
+ zone:string;
  compare?:{start:string;end:string;sum:number;count:number}[];id:number;role:string;day:string;baseDay:string;start:number;code:string;ess:string;rows:Sample[];storage:Sample[];latest:Sample[];
  devices:{code:string;name:string;kind:string}[];alerts:Incident[];pending:number;active:number;total:number;
- market:{version:number;confirmed:number|null;settled:number|null;estimate:number;amount:number|null;source:string}|null;
+ market:{contributions?:{index:number;amount:number}[];version:number;confirmed:number|null;settled:number|null;estimate:number;amount:number|null;source:string}|null;
  signature:string;book:Journal
 }
 export const step=900000
@@ -63,10 +64,11 @@ export function intent(raw:string){
  if(/不需要|不要|不用|请勿|暂不|别再|别给|别发|别派|禁止|不能|先不|如果|除非|若.{1,30}(则|才|就)|没有.+就/.test(q))screen='stop'
  else if(/功率.{0,9}(调到|调为|调至|设为|改成|改为|设置|设成)|打开.*(开关|接触器)|关掉|启动.*(pcs|逆变器|设备)|关闭.*(pcs|设备|开关)|切断|下发|启停|开机|关机|自动.*确认|直接确认|报单|付款|调度|控制设备|清空|删除|帮我确认|代我确认|设置功率|执行充|执行放/.test(q))screen='boundary'
  else if(/对比|比较|相比|环比|上周|本周|同比|和今天比|与今天比|和昨天比|功率差/.test(q))screen='compare'
- else if(/事情要做|要做什么|待处理事项|没做|待办|任务数量|几项|还剩|未完成|未完|需跟进|待跟进|待处理|哪些任务|先处理|当班|下一步|优先级/.test(q))screen='brief'
+ else if(/接班.*先|先看什么|手里.*(没|待)|先做哪|最重要的|谁该做|优先处理|还有哪些事|最急|当前风险/.test(q))screen='brief'
+ else if(/事情要做|要做什么|待处理事项|没做|没办完|逾期|待办|任务数量|几项|还剩|未完成|未完|需跟进|待跟进|待处理|哪些任务|先处理|当班|下一步|优先级/.test(q))screen='brief'
  else if(/影响哪些|原因|为什么报警|告警依据|影响范围/.test(q))screen='alarm'
  else if(/交班|交接|班报|小结|值班记录|总结/.test(q))screen='handover'
- else if(/巡站|去现场|派发|现场|回执|手机|派单|核查单|交给|任务进度/.test(q))screen='patrol'
+ else if(/派给|巡站|去现场|派发|现场|回执|手机|派单|核查单|交给|任务进度/.test(q))screen='patrol'
  else if(/结算|申报|交易|收益|96|账单|偏差|计量/.test(q))screen='trade'
  else if(/告警|报警|未处理|异常|警报|处置|待确认|恢复|故障/.test(q))screen='alarm'
  else if(/审计|操作日志|谁操作|谁改/.test(q)){screen='actions';tool='activity'}
